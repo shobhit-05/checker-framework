@@ -6,9 +6,11 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.UnaryTree;
 import javax.lang.model.element.ExecutableElement;
 import org.checkerframework.checker.interning.InterningVisitor;
 import org.checkerframework.checker.interning.qual.EqualsMethod;
+import org.checkerframework.checker.signedness.qual.BitPattern;
 import org.checkerframework.checker.signedness.qual.PolySigned;
 import org.checkerframework.checker.signedness.qual.Signed;
 import org.checkerframework.checker.signedness.qual.Unsigned;
@@ -78,6 +80,30 @@ public class SignednessVisitor extends BaseTypeVisitor<SignednessAnnotatedTypeFa
     AnnotatedTypeMirror rightOpType = argTypes.second;
 
     Tree.Kind kind = tree.getKind();
+    boolean leftBitPattern = leftOpType.hasPrimaryAnnotation(BitPattern.class);
+    boolean rightBitPattern = rightOpType.hasPrimaryAnnotation(BitPattern.class);
+
+    if (leftBitPattern || rightBitPattern) {
+      switch (kind) {
+        case LEFT_SHIFT:
+        case RIGHT_SHIFT:
+        case UNSIGNED_RIGHT_SHIFT:
+        case AND:
+        case OR:
+        case XOR:
+          return null;
+        case PLUS:
+          if (TreeUtils.isStringConcatenation(tree)) {
+            checker.reportError(tree, "bitpattern.concat");
+          } else {
+            checker.reportError(tree, "operation.bitpattern", kind);
+          }
+          return null;
+        default:
+          checker.reportError(tree, "operation.bitpattern", kind);
+          return null;
+      }
+    }
 
     switch (kind) {
       case DIVIDE:
@@ -155,6 +181,29 @@ public class SignednessVisitor extends BaseTypeVisitor<SignednessAnnotatedTypeFa
         break;
     }
     return super.visitBinary(tree, p);
+  }
+
+  @Override
+  public Void visitUnary(UnaryTree tree, Void p) {
+    AnnotatedTypeMirror exprType = atypeFactory.getAnnotatedType(tree.getExpression());
+    if (exprType.hasPrimaryAnnotation(BitPattern.class)) {
+      switch (tree.getKind()) {
+        case BITWISE_COMPLEMENT:
+          return null;
+        case PREFIX_INCREMENT:
+        case PREFIX_DECREMENT:
+        case POSTFIX_INCREMENT:
+        case POSTFIX_DECREMENT:
+        case UNARY_PLUS:
+        case UNARY_MINUS:
+          checker.reportError(tree, "unary.bitpattern", tree.getKind());
+          return null;
+        default:
+          checker.reportError(tree, "unary.bitpattern", tree.getKind());
+          return null;
+      }
+    }
+    return super.visitUnary(tree, p);
   }
 
   // Ensure that method annotations are not written on methods they don't apply to.
@@ -252,6 +301,34 @@ public class SignednessVisitor extends BaseTypeVisitor<SignednessAnnotatedTypeFa
     AnnotatedTypeMirror exprType = argTypes.second;
 
     Tree.Kind kind = tree.getKind();
+    boolean varBitPattern = varType.hasPrimaryAnnotation(BitPattern.class);
+    boolean exprBitPattern = exprType.hasPrimaryAnnotation(BitPattern.class);
+
+    if (varBitPattern || exprBitPattern) {
+      switch (kind) {
+        case LEFT_SHIFT_ASSIGNMENT:
+        case RIGHT_SHIFT_ASSIGNMENT:
+        case UNSIGNED_RIGHT_SHIFT_ASSIGNMENT:
+        case AND_ASSIGNMENT:
+        case OR_ASSIGNMENT:
+        case XOR_ASSIGNMENT:
+          if (varBitPattern) {
+            return super.visitCompoundAssignment(tree, p);
+          }
+          break;
+        case PLUS_ASSIGNMENT:
+          if (TreeUtils.isStringCompoundConcatenation(tree)) {
+            checker.reportError(tree, "bitpattern.concat");
+          } else {
+            checker.reportError(var, "compound.assignment.bitpattern", kindWithoutAssignment(kind));
+          }
+          return super.visitCompoundAssignment(tree, p);
+        default:
+          break;
+      }
+      checker.reportError(var, "compound.assignment.bitpattern", kindWithoutAssignment(kind));
+      return null;
+    }
 
     switch (kind) {
       case DIVIDE_ASSIGNMENT:

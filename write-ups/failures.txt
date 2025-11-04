@@ -1,0 +1,2 @@
+- The LLM cannot access gituhub repos and fork and clone the repos since it doesn't have the credentials to do those so a human needs to conduct the basic setup. I tried seeing if the LLM would be able to do the entire task itself along with cloning and forking the repo, but it wasn't able to because of lack of credentials.
+- Troubleshooting the new BitPattern rules still required a lot of trail and error runs to the LLM couldn't immediately fix it.

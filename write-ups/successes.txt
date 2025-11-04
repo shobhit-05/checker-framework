@@ -1,0 +1,4 @@
+- After cloning the repo the LLM was able to conduct most of the tasks by itself. I noticed that the LLM and the AI agents are good at working locally but cannot yet do online tasks because of lack of credentials and communicating with various different APIs and servers.
+- It took the LLM many tries to properly fix the BitPattern but it was able to eventually get it correct after trial and error.
+- Breaking tasks into smaller pieces still continue to improve accuracy for the LLM and provide more accurate results.
+- The LLM asked me permission to execute any terminal line commands which was good because it allowed me to review the progess of the LLM before continuing the tasks and see if the LLM wasn't going in the wrong direction.

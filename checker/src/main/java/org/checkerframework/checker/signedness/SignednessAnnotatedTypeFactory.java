@@ -6,6 +6,7 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
+import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import java.io.Serializable;
@@ -16,6 +17,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.checkerframework.checker.signedness.qual.BitPattern;
 import org.checkerframework.checker.signedness.qual.PolySigned;
 import org.checkerframework.checker.signedness.qual.Signed;
 import org.checkerframework.checker.signedness.qual.SignedPositive;
@@ -46,6 +48,7 @@ import org.checkerframework.javacutil.AnnotationUtils;
 import org.checkerframework.javacutil.TreeUtils;
 import org.checkerframework.javacutil.TypeKindUtils;
 import org.checkerframework.javacutil.TypesUtils;
+import org.plumelib.util.IPair;
 
 /**
  * The type factory for the Signedness Checker.
@@ -75,6 +78,10 @@ public class SignednessAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
   /** The @PolySigned annotation. */
   protected final AnnotationMirror POLY_SIGNED =
       AnnotationBuilder.fromClass(elements, PolySigned.class);
+
+  /** The @BitPattern annotation. */
+  protected final AnnotationMirror BIT_PATTERN =
+      AnnotationBuilder.fromClass(elements, BitPattern.class);
 
   /** The @NonNegative annotation of the Index Checker, as represented by the Value Checker. */
   private final AnnotationMirror INT_RANGE_FROM_NON_NEGATIVE =
@@ -169,6 +176,9 @@ public class SignednessAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     if (tree instanceof TypeCastTree) {
       return;
     }
+    if (type.hasPrimaryAnnotation(BitPattern.class)) {
+      return;
+    }
     TypeMirror javaType = type.getUnderlyingType();
     TypeKind javaTypeKind = javaType.getKind();
     if (tree instanceof VariableTree) {
@@ -261,7 +271,7 @@ public class SignednessAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
 
   @Override
   protected TreeAnnotator createTreeAnnotator() {
-    return new ListTreeAnnotator(new SignednessTreeAnnotator(this), super.createTreeAnnotator());
+    return new ListTreeAnnotator(super.createTreeAnnotator(), new SignednessTreeAnnotator(this));
   }
 
   @Override
@@ -293,6 +303,16 @@ public class SignednessAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     @Override
     public Void visitBinary(BinaryTree tree, AnnotatedTypeMirror type) {
       switch (tree.getKind()) {
+        case AND:
+        case OR:
+        case XOR:
+          AnnotatedTypeMirror left = getAnnotatedType(tree.getLeftOperand());
+          AnnotatedTypeMirror right = getAnnotatedType(tree.getRightOperand());
+          if (left.hasPrimaryAnnotation(BitPattern.class)
+              || right.hasPrimaryAnnotation(BitPattern.class)) {
+            type.replaceAnnotation(BIT_PATTERN);
+          }
+          break;
         case LEFT_SHIFT:
         case RIGHT_SHIFT:
         case UNSIGNED_RIGHT_SHIFT:
@@ -313,11 +333,26 @@ public class SignednessAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
     }
 
     @Override
+    public Void visitUnary(UnaryTree tree, AnnotatedTypeMirror type) {
+      if (tree.getKind() == Tree.Kind.BITWISE_COMPLEMENT) {
+        AnnotatedTypeMirror exprType = getAnnotatedType(tree.getExpression());
+        if (exprType.hasPrimaryAnnotation(BitPattern.class)) {
+          type.replaceAnnotation(BIT_PATTERN);
+        }
+      }
+      return null;
+    }
+
+    @Override
     public Void visitCompoundAssignment(CompoundAssignmentTree tree, AnnotatedTypeMirror type) {
       if (TreeUtils.isStringCompoundConcatenation(tree)) {
         if (TypesUtils.isCharOrCharacter(TreeUtils.typeOf(tree.getExpression()))) {
           type.replaceAnnotation(SIGNED);
         }
+      }
+      AnnotatedTypeMirror varType = getAnnotatedType(tree.getVariable());
+      if (varType.hasPrimaryAnnotation(BitPattern.class)) {
+        type.replaceAnnotation(BIT_PATTERN);
       }
       return null;
     }
@@ -338,6 +373,20 @@ public class SignednessAnnotatedTypeFactory extends BaseAnnotatedTypeFactory {
       log("SATF: treeAnnotator=%s%n", treeAnnotator);
       return null;
     }
+  }
+
+  @Override
+  public IPair<AnnotatedTypeMirror, AnnotatedTypeMirror> compoundAssignmentTreeArgTypes(
+      CompoundAssignmentTree tree) {
+    IPair<AnnotatedTypeMirror, AnnotatedTypeMirror> args =
+        super.compoundAssignmentTreeArgTypes(tree);
+    AnnotatedTypeMirror varType = args.first;
+    AnnotatedTypeMirror exprType = args.second;
+    if (varType.hasPrimaryAnnotation(BitPattern.class)
+        && !exprType.hasPrimaryAnnotation(BitPattern.class)) {
+      exprType.replaceAnnotation(BIT_PATTERN);
+    }
+    return args;
   }
 
   /**
